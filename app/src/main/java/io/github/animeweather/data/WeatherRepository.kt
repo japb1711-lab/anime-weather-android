@@ -50,6 +50,28 @@ enum class WeatherCondition(val label: String) {
     }
 }
 
+/** Degradado (arriba, abajo) compartido por la app y el widget. Admite texto blanco. */
+fun skyColors(condition: WeatherCondition?, isDay: Boolean): Pair<Long, Long> = when {
+    condition == WeatherCondition.STORM -> 0xFF17132E to 0xFF4A3B78
+    condition == WeatherCondition.RAIN ->
+        if (isDay) 0xFF263B5E to 0xFF3F6C8C else 0xFF0D1629 to 0xFF293E5C
+    condition == WeatherCondition.SNOW ->
+        if (isDay) 0xFF426A8C to 0xFF5B7F9E else 0xFF17243D to 0xFF435C7D
+    condition == WeatherCondition.CLOUDY || condition == WeatherCondition.FOG ->
+        if (isDay) 0xFF465A78 to 0xFF687892 else 0xFF151C30 to 0xFF3B4562
+    isDay -> 0xFF1559B7 to 0xFFA8508C
+    else -> 0xFF0B1033 to 0xFF49306B
+}
+
+@Serializable
+data class HourForecast(
+    val time: String,
+    val temperatureC: Double,
+    val weatherCode: Int,
+    val isDay: Boolean,
+    val precipitationPercent: Int?
+)
+
 /** Estado visual compartido por ambos personajes. */
 enum class OutfitState {
     STORM, SNOW, RAIN_COLD, RAIN_WARM, WINDY_COLD, WINDY_WARM, HOT, MILD, COOL, COLD
@@ -91,11 +113,30 @@ data class WeatherSnapshot(
     val isDay: Boolean,
     val condition: WeatherCondition,
     val outfitState: OutfitState,
-    val updatedAtEpochMillis: Long
+    val updatedAtEpochMillis: Long,
+    // Con valores por defecto para poder leer la caché de la versión anterior.
+    val humidityPercent: Int? = null,
+    val precipitationPercent: Int? = null,
+    val hourly: List<HourForecast> = emptyList()
 )
 
 @Serializable
-private data class ForecastResponse(val current: CurrentDto)
+private data class ForecastResponse(val current: CurrentDto, val hourly: HourlyDto)
+
+@Serializable
+private data class HourlyDto(
+    val time: List<String>,
+    @SerialName("temperature_2m") val temperature: List<Double?>,
+    @SerialName("weather_code") val weatherCode: List<Int?>,
+    @SerialName("is_day") val isDay: List<Int?>,
+    @SerialName("precipitation_probability") val precipitation: List<Int?> = emptyList()
+) {
+    fun toForecast(): List<HourForecast> = time.indices.mapNotNull { i ->
+        val temp = temperature.getOrNull(i) ?: return@mapNotNull null
+        val code = weatherCode.getOrNull(i) ?: return@mapNotNull null
+        HourForecast(time[i], temp, code, isDay.getOrNull(i) == 1, precipitation.getOrNull(i))
+    }
+}
 
 @Serializable
 private data class CurrentDto(
@@ -104,7 +145,8 @@ private data class CurrentDto(
     @SerialName("weather_code") val weatherCode: Int,
     @SerialName("is_day") val isDay: Int,
     @SerialName("wind_speed_10m") val windSpeed: Double,
-    @SerialName("wind_gusts_10m") val windGusts: Double
+    @SerialName("wind_gusts_10m") val windGusts: Double,
+    @SerialName("relative_humidity_2m") val humidity: Int? = null
 )
 
 private interface OpenMeteoApi {
@@ -114,7 +156,10 @@ private interface OpenMeteoApi {
         @Query("longitude") longitude: Double,
         @Query("current") current: String =
             "temperature_2m,apparent_temperature,weather_code,is_day," +
-                "wind_speed_10m,wind_gusts_10m",
+                "wind_speed_10m,wind_gusts_10m,relative_humidity_2m",
+        @Query("hourly") hourly: String =
+            "temperature_2m,weather_code,is_day,precipitation_probability",
+        @Query("forecast_hours") forecastHours: Int = 12,
         @Query("temperature_unit") temperatureUnit: String = "celsius",
         @Query("wind_speed_unit") windSpeedUnit: String = "kmh",
         @Query("timezone") timezone: String = "auto"
@@ -150,7 +195,9 @@ class WeatherRepository private constructor(private val context: Context) {
         require(latitude in -90.0..90.0) { "Latitud fuera de rango" }
         require(longitude in -180.0..180.0) { "Longitud fuera de rango" }
 
-        val current = api.forecast(latitude, longitude).current
+        val response = api.forecast(latitude, longitude)
+        val current = response.current
+        val hours = response.hourly.toForecast()
         val condition = WeatherCondition.fromCode(current.weatherCode)
         val result = WeatherSnapshot(
             latitude = latitude,
@@ -169,7 +216,10 @@ class WeatherRepository private constructor(private val context: Context) {
                 current.windSpeed,
                 current.windGusts
             ),
-            updatedAtEpochMillis = System.currentTimeMillis()
+            updatedAtEpochMillis = System.currentTimeMillis(),
+            humidityPercent = current.humidity,
+            precipitationPercent = hours.firstOrNull()?.precipitationPercent,
+            hourly = hours
         )
         context.weatherDataStore.edit { it[snapshotKey] = json.encodeToString(result) }
         Result.success(result)
