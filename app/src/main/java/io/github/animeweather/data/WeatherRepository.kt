@@ -8,6 +8,9 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -74,20 +77,27 @@ data class HourForecast(
 
 /** Estado visual compartido por ambos personajes. */
 enum class OutfitState {
-    STORM, SNOW, RAIN_COLD, RAIN_WARM, WINDY_COLD, WINDY_WARM, HOT, MILD, COOL, COLD
+    STORM, SNOW, RAIN_COLD, RAIN_WARM, WINDY_COLD, WINDY_WARM, HOT, MILD, COOL, COLD,
+    PAJAMA_WARM, PAJAMA_COLD
 }
 
 object OutfitResolver {
+    /** Descanso: de 21:00 a 06:59, hora de la ubicación. */
+    fun isRestTime(hour: Int): Boolean = hour >= 21 || hour < 7
+
     fun resolve(
         condition: WeatherCondition,
         apparentC: Double,
         windKmh: Double,
-        gustsKmh: Double
+        gustsKmh: Double,
+        localHour: Int
     ): OutfitState {
         val windy = windKmh >= 30.0 || gustsKmh >= 50.0
         val warm = apparentC >= 18.0
         return when {
             condition == WeatherCondition.STORM -> OutfitState.STORM
+            isRestTime(localHour) ->
+                if (apparentC >= 20.0) OutfitState.PAJAMA_WARM else OutfitState.PAJAMA_COLD
             condition == WeatherCondition.SNOW -> OutfitState.SNOW
             condition == WeatherCondition.RAIN ->
                 if (warm) OutfitState.RAIN_WARM else OutfitState.RAIN_COLD
@@ -112,16 +122,32 @@ data class WeatherSnapshot(
     val windGustsKmh: Double,
     val isDay: Boolean,
     val condition: WeatherCondition,
-    val outfitState: OutfitState,
     val updatedAtEpochMillis: Long,
     // Con valores por defecto para poder leer la caché de la versión anterior.
     val humidityPercent: Int? = null,
     val precipitationPercent: Int? = null,
-    val hourly: List<HourForecast> = emptyList()
-)
+    val hourly: List<HourForecast> = emptyList(),
+    val utcOffsetSeconds: Int? = null
+) {
+    /** Hora actual en la ubicación; la caché antigua usa la zona del teléfono. */
+    fun localHour(nowMillis: Long): Int {
+        val instant = Instant.ofEpochMilli(nowMillis)
+        val zone: ZoneId = utcOffsetSeconds?.let { ZoneOffset.ofTotalSeconds(it) }
+            ?: ZoneId.systemDefault()
+        return instant.atZone(zone).hour
+    }
+
+    fun outfitAt(nowMillis: Long): OutfitState = OutfitResolver.resolve(
+        condition, apparentTemperatureC, windSpeedKmh, windGustsKmh, localHour(nowMillis)
+    )
+}
 
 @Serializable
-private data class ForecastResponse(val current: CurrentDto, val hourly: HourlyDto)
+private data class ForecastResponse(
+    val current: CurrentDto,
+    val hourly: HourlyDto,
+    @SerialName("utc_offset_seconds") val utcOffsetSeconds: Int
+)
 
 @Serializable
 private data class HourlyDto(
@@ -210,16 +236,11 @@ class WeatherRepository private constructor(private val context: Context) {
             windGustsKmh = current.windGusts,
             isDay = current.isDay == 1,
             condition = condition,
-            outfitState = OutfitResolver.resolve(
-                condition,
-                current.apparentTemperature,
-                current.windSpeed,
-                current.windGusts
-            ),
             updatedAtEpochMillis = System.currentTimeMillis(),
             humidityPercent = current.humidity,
             precipitationPercent = hours.firstOrNull()?.precipitationPercent,
-            hourly = hours
+            hourly = hours,
+            utcOffsetSeconds = response.utcOffsetSeconds
         )
         context.weatherDataStore.edit { it[snapshotKey] = json.encodeToString(result) }
         Result.success(result)

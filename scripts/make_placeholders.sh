@@ -4,7 +4,8 @@ set -euo pipefail
 RES="$(cd "$(dirname "$0")/.." && pwd)/app/src/main/res"
 mkdir -p "$RES/drawable"
 for pair in storm:5E35B1 snow:81D4FA rain_cold:1565C0 rain_warm:26A69A \
-  windy_cold:607D8B windy_warm:9CCC65 hot:E53935 mild:43A047 cool:00897B cold:3949AB; do
+  windy_cold:607D8B windy_warm:9CCC65 hot:E53935 mild:43A047 cool:00897B cold:3949AB \
+  pajama_warm:FFB74D pajama_cold:7E57C2; do
   state=${pair%:*}; color=${pair#*:}
   for g in m:90CAF9 f:F48FB1; do
     name="avatar_${g%:*}_$state"

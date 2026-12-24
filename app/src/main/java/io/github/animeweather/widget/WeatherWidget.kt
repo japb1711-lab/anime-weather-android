@@ -118,7 +118,7 @@ private fun WidgetContent(context: Context, snapshot: WeatherSnapshot?) {
         return
     }
 
-    val (maleAvatar, femaleAvatar) = avatarsFor(snapshot.outfitState)
+    val (maleAvatar, femaleAvatar) = avatarsFor(snapshot.outfitAt(System.currentTimeMillis()))
     val temperature = snapshot.temperatureC.roundToInt()
     val apparent = snapshot.apparentTemperatureC.roundToInt()
     val time = DateFormat.getTimeFormat(context).format(Date(snapshot.updatedAtEpochMillis))
@@ -211,4 +211,6 @@ private fun avatarsFor(state: OutfitState): Pair<Int, Int> = when (state) {
     OutfitState.MILD -> R.drawable.avatar_m_mild to R.drawable.avatar_f_mild
     OutfitState.COOL -> R.drawable.avatar_m_cool to R.drawable.avatar_f_cool
     OutfitState.COLD -> R.drawable.avatar_m_cold to R.drawable.avatar_f_cold
+    OutfitState.PAJAMA_WARM -> R.drawable.avatar_m_pajama_warm to R.drawable.avatar_f_pajama_warm
+    OutfitState.PAJAMA_COLD -> R.drawable.avatar_m_pajama_cold to R.drawable.avatar_f_pajama_cold
 }

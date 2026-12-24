@@ -66,6 +66,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.animeweather.data.OutfitResolver
 import io.github.animeweather.data.OutfitState
 import io.github.animeweather.data.WeatherCondition
 import io.github.animeweather.data.WeatherRepository
@@ -74,6 +75,7 @@ import io.github.animeweather.data.skyColors
 import io.github.animeweather.widget.WeatherWidget
 import io.github.animeweather.work.WeatherSyncWorker
 import java.util.Date
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -175,7 +177,15 @@ private fun WeatherScreen() {
 @Composable
 private fun WeatherContent(weather: WeatherSnapshot) {
     val context = LocalContext.current
-    val (male, female) = charactersFor(weather.outfitState)
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(15_000)
+        }
+    }
+    val outfit = weather.outfitAt(now)
+    val (male, female) = charactersFor(outfit)
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("${weather.temperatureC.roundToInt()}°", fontSize = 88.sp, fontWeight = FontWeight.Light)
@@ -203,7 +213,7 @@ private fun WeatherContent(weather: WeatherSnapshot) {
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text("Dúo del clima", color = Color(0xFFF8BBD0), fontWeight = FontWeight.Bold)
-                Text(commentFor(weather.outfitState))
+                Text(commentFor(outfit, weather.condition, weather.localHour(now)))
             }
         }
     }
@@ -269,17 +279,34 @@ private fun emojiFor(code: Int, isDay: Boolean): String = when (WeatherCondition
     WeatherCondition.UNKNOWN -> "❔"
 }
 
-private fun commentFor(state: OutfitState): String = when (state) {
-    OutfitState.STORM -> "¡Se oyen truenos! Mejor esperemos bajo techo."
-    OutfitState.SNOW -> "¡Está nevando! Abrígate bien y pisa con cuidado."
-    OutfitState.RAIN_COLD -> "Lluvia y frío... Impermeable y algo calentito, ¿sí?"
-    OutfitState.RAIN_WARM -> "Llueve, pero no hace frío. ¡No olvides el paraguas!"
-    OutfitState.WINDY_COLD -> "Ese viento hiela. ¡Cierra bien la casaca!"
-    OutfitState.WINDY_WARM -> "Hay buen viento. ¡Cuidado con la gorra!"
-    OutfitState.HOT -> "¡Qué calor! Busquemos sombra y tomemos agua."
-    OutfitState.MILD -> "Se siente agradable. ¡Buen momento para pasear!"
-    OutfitState.COOL -> "Está fresquito. Una casaca ligera vendría bien."
-    OutfitState.COLD -> "¡Brr! Hoy toca salir bien abrigados."
+private fun commentFor(state: OutfitState, condition: WeatherCondition, hour: Int): String {
+    val comment = when (state) {
+        OutfitState.PAJAMA_WARM, OutfitState.PAJAMA_COLD -> return restComment(state, condition, hour)
+        OutfitState.STORM ->
+            if (OutfitResolver.isRestTime(hour)) "Hay tormenta... Quedémonos bajo techo y atentos."
+            else "¡Se oyen truenos! Mejor esperemos bajo techo."
+        OutfitState.SNOW -> "¡Está nevando! Abrígate bien y pisa con cuidado."
+        OutfitState.RAIN_COLD -> "Lluvia y frío... Impermeable y algo calentito, ¿sí?"
+        OutfitState.RAIN_WARM -> "Llueve, pero no hace frío. ¡No olvides el paraguas!"
+        OutfitState.WINDY_COLD -> "Ese viento hiela. ¡Cierra bien la casaca!"
+        OutfitState.WINDY_WARM -> "Hay buen viento. ¡Cuidado con la gorra!"
+        OutfitState.HOT -> "¡Qué calor! Busquemos sombra y tomemos agua."
+        OutfitState.MILD -> "Se siente agradable. ¡Buen momento para pasear!"
+        OutfitState.COOL -> "Está fresquito. Una casaca ligera vendría bien."
+        OutfitState.COLD -> "¡Brr! Hoy toca salir bien abrigados."
+    }
+    return if (hour in 7..10 && state != OutfitState.STORM) "¡Buenos días! $comment" else comment
+}
+
+private fun restComment(state: OutfitState, condition: WeatherCondition, hour: Int): String {
+    val greeting = if (hour in 5..6) "¿Ya despertaste? ¡Buenos días!" else "Buenas noches."
+    val weather = when {
+        condition == WeatherCondition.RAIN -> "Afuera está lloviendo."
+        condition == WeatherCondition.SNOW -> "Afuera está nevando."
+        state == OutfitState.PAJAMA_WARM -> "Se siente templado: toca pijama ligera."
+        else -> "Está fresco: mejor una pijama abrigadora."
+    }
+    return "$greeting $weather"
 }
 
 @SuppressLint("MissingPermission")
@@ -328,4 +355,6 @@ private fun charactersFor(state: OutfitState): Pair<Int, Int> = when (state) {
     OutfitState.MILD -> R.drawable.avatar_m_mild to R.drawable.avatar_f_mild
     OutfitState.COOL -> R.drawable.avatar_m_cool to R.drawable.avatar_f_cool
     OutfitState.COLD -> R.drawable.avatar_m_cold to R.drawable.avatar_f_cold
+    OutfitState.PAJAMA_WARM -> R.drawable.avatar_m_pajama_warm to R.drawable.avatar_f_pajama_warm
+    OutfitState.PAJAMA_COLD -> R.drawable.avatar_m_pajama_cold to R.drawable.avatar_f_pajama_cold
 }
