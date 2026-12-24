@@ -1,6 +1,13 @@
 package io.github.animeweather.widget
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.ui.graphics.Color
+import io.github.animeweather.data.skyColors
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
@@ -86,13 +93,16 @@ private fun WidgetContent(context: Context, snapshot: WeatherSnapshot?) {
     val openApp = launchIntent?.let { GlanceModifier.clickable(actionStartActivity(it)) }
         ?: GlanceModifier
 
+    val (top, bottom) = skyColors(snapshot?.condition, snapshot?.isDay ?: true)
     val container = GlanceModifier
         .fillMaxSize()
         .appWidgetBackground()
-        .background(GlanceTheme.colors.widgetBackground)
-        .cornerRadius(24.dp)
+        .background(ImageProvider(gradient(top, bottom)))
+        .cornerRadius(28.dp)
         .padding(8.dp)
         .then(openApp)
+    val white = ColorProvider(Color.White)
+    val accent = ColorProvider(Color(0xFFFFE0EC))
 
     if (snapshot == null) {
         Column(
@@ -102,7 +112,7 @@ private fun WidgetContent(context: Context, snapshot: WeatherSnapshot?) {
         ) {
             Text(
                 text = "Abre la app para ver el clima",
-                style = textStyle(GlanceTheme.colors.onSurface, 14)
+                style = textStyle(white, 14)
             )
         }
         return
@@ -126,35 +136,47 @@ private fun WidgetContent(context: Context, snapshot: WeatherSnapshot?) {
             Text(
                 text = snapshot.locationName,
                 maxLines = 1,
-                style = textStyle(GlanceTheme.colors.onSurface, 12)
+                style = textStyle(white, 12)
             )
             Text(
-                text = "$temperature °C",
+                text = "$temperature°",
                 maxLines = 1,
-                style = textStyle(GlanceTheme.colors.primary, 26, FontWeight.Bold)
+                style = textStyle(white, 32, FontWeight.Bold)
             )
             Text(
-                text = "Sensación $apparent °C",
+                text = "Sensación $apparent°",
                 maxLines = 1,
-                style = textStyle(GlanceTheme.colors.onSurface, 12)
+                style = textStyle(accent, 13, FontWeight.Bold)
             )
             Text(
-                text = "$staleMark↻ $time",
+                text = "$staleMark↻ Actualizar · $time",
                 maxLines = 1,
                 modifier = GlanceModifier
                     .padding(4.dp)
                     .clickable(actionRunCallback<RefreshWeatherAction>()),
-                style = textStyle(GlanceTheme.colors.onSurfaceVariant, 11)
+                style = textStyle(white, 11)
             )
             Text(
                 text = "Open-Meteo.com",
                 maxLines = 1,
-                style = textStyle(GlanceTheme.colors.onSurfaceVariant, 9)
+                style = textStyle(white, 9)
             )
         }
 
         Avatar(femaleAvatar, "Personaje femenino: ${snapshot.condition.label}")
     }
+}
+
+/** Glance no dibuja degradados: se genera una imagen pequeña con esquinas redondeadas. */
+private fun gradient(top: Long, bottom: Long): Bitmap {
+    val bitmap = Bitmap.createBitmap(250, 110, Bitmap.Config.ARGB_8888)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, 0f, 250f, 110f, top.toInt(), bottom.toInt(), Shader.TileMode.CLAMP
+        )
+    }
+    Canvas(bitmap).drawRoundRect(0f, 0f, 250f, 110f, 24f, 24f, paint)
+    return bitmap
 }
 
 @Composable
